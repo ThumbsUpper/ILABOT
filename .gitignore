@@ -7,3 +7,4 @@ main
 src/main.o
 differenceOutput.ppm
 diffDetection.exe
+mainBigTest.sh
