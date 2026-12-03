@@ -1,70 +1,105 @@
 // NOTE: Code so far is only a test for the first step of the object detection algorithm 
 
+#define _POSIX_C_SOURCE 199309L
 #include <stdio.h>
-#include <stdlib.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include "../3rdParty/fast-edge/imageio.h"
+#include "../3rdParty/fast-edge/fast-edge.h"
+#include "imgChecker.h"
 
-typedef struct {
-	int x;
-	int y;
-} Vector2;
-typedef struct {
-	int x;
-	int y;
-	int z;
-} Vector3;
+// Windows Compatibility
+#ifdef _WIN32
+	#define WIN32_LEAN_AND_MEAN
+	#define NOGDI
+	#include <windows.h>
+	#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+	#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+	#endif
+	#define CURRENT "src\\current.bmp"
+	#define PREV "src\\prev.bmp"
+	#define WINDOWS 1
 
-int readBmpPixels(FILE *file, uint32_t pixelOffset, Vector2 imgSize, uint8_t *buffer) {
-	size_t rowBytes = (size_t)imgSize.x * 3;
-	size_t rowStride = (rowBytes + 3) & ~(size_t)3;
-	uint8_t *row = malloc(rowStride);
-	if (row == NULL) { return -1; }
-	if (fseek(file, (long)pixelOffset, SEEK_SET) != 0) {free(row); return -1; }
-	
-	for (int pixelRow = 0; pixelRow < imgSize.y; ++pixelRow) {
-		if (fread(row, 1, rowStride, file) != rowStride) { free(row); return -1; }
-		for (int pixelColumn = 0; pixelColumn < imgSize.x; ++pixelColumn) {
-			size_t rowPixelIndex = pixelColumn * 3;
-			size_t bufferIndex = ((imgSize.y - 1 - pixelRow) * imgSize.x + pixelColumn) * 3;
-			buffer[bufferIndex + 0] = row[rowPixelIndex + 2];
-			buffer[bufferIndex + 1] = row[rowPixelIndex + 1];
-			buffer[bufferIndex + 2] = row[rowPixelIndex + 0];
-		}
+	double get_time_ms(void) {
+		LARGE_INTEGER freq, count;
+		QueryPerformanceFrequency(&freq);
+		QueryPerformanceCounter(&count);
+		return (double)count.QuadPart / (double)freq.QuadPart * 1000.0;
 	}
-	free(row);
+#else
+	#include <time.h>
+	#define CURRENT "src/current.bmp"
+	#define PREV "src/prev.bmp"
+	#define WINDOWS 0
+
+	double get_time_ms(void) {
+		struct timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+	}
+
+#endif
+
+typedef struct {
+	Vector2f *vertices;
+	size_t vertexCount, capacity;
+} Polygon;
+
+// Polygon functions
+void initPolygon(Polygon *polygon) {
+	polygon->vertices = NULL;
+	polygon->vertexCount = 0;
+	polygon->capacity = 0;
+}
+int pushPolygon(Polygon *polygon, Vector2f vertex) {
+	if (polygon->vertexCount >= polygon->capacity) {
+		size_t newCap = polygon->capacity == 0 ? 8 : polygon->capacity * 2;
+		
+		Vector2f *temp = realloc(polygon->vertices, newCap * sizeof(Vector2f));
+		if (!temp) { return -1; }
+		polygon->vertices = temp;
+		polygon->capacity = newCap;
+	}
+	polygon->vertices[polygon->vertexCount] = vertex;
+	++polygon->vertexCount;
 	return 0;
 }
-
-void checkImages(uint8_t *img, uint8_t *imgcheck, uint8_t *difference, Vector2 imgSize) {
-	size_t pixelTotal = (size_t)imgSize.x * (size_t)imgSize.y;
-	for (size_t i = 0; i < pixelTotal; ++i) {
-		size_t byteIndex = i * 3;
-		difference[i] =
-			img[byteIndex] != imgcheck[byteIndex] ||
-			img[byteIndex + 1] != imgcheck[byteIndex + 1] ||
-			img[byteIndex + 2] != imgcheck[byteIndex + 2]
-			? 255 : 0;
-	}
+void freePolygon(Polygon *polygon) {
+	free(polygon->vertices);
+	polygon->vertices = NULL;
+	polygon->vertexCount = 0;
+	polygon->capacity = 0;
 }
 
 int main(void) {
 
-	// open test files
-	FILE *img = fopen("current.bmp", "rb");
-	FILE *imgcheck = fopen("prev.bmp", "rb");
-	FILE *differienceOutput = fopen("differienceOutput.pgm", "wb");
+	// Windows Compatibility
+	#if WINDOWS
+	SetConsoleOutputCP(CP_UTF8);
+	HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+	DWORD dwMode = 0;
+	if (GetConsoleMode(hOut, &dwMode)) {
+		SetConsoleMode(hOut, dwMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+	}
+	#endif
 
-	if (img == NULL || imgcheck == NULL || differienceOutput == NULL) { printf("File not successfully opened\n"); return 1; }
+
+	// open test files
+	FILE *img = fopen(CURRENT, "rb");
+	FILE *imgcheck = fopen(PREV, "rb");
+	FILE *differienceOutput = fopen("differenceOutput.ppm", "wb");
+
+	if (img == NULL || imgcheck == NULL || differienceOutput == NULL) { printf("File not successfully opened\n"); goto FileCloseError; }
 
 	// Image Processing Code
 	// Load Image into Buffer
 	uint8_t imgHeaderBuffer[0x20];
 	size_t bytesRead = fread(imgHeaderBuffer, 1, 0x20, img);
-	if (bytesRead == 0) { printf("Error reading from file\n"); return 1; }
+	if (bytesRead == 0) { printf("Error reading from file\n"); goto FileCloseError; }
 
 	if (imgHeaderBuffer[0] != 'B' || imgHeaderBuffer[1] != 'M') {
 		printf("current.bmp is not a BMP file\n");
-		return 1;
+		goto FileCloseError;
 	}
 	
 	// Define img Specifications
@@ -76,17 +111,17 @@ int main(void) {
 	// Send img to be put into a buffer
 	uint8_t *imgBuffer;
 	imgBuffer = malloc(sizeof(uint8_t) * imgSize.x * imgSize.y * 3);
-	if (imgBuffer == NULL) { printf("Could not allocate space\n"); free(imgBuffer); return 1;}
-	if (readBmpPixels(img, startimg, imgSize, imgBuffer)) { printf("Error reading bmp file\n"); return 1; }
+	if (!imgBuffer) { printf("Could not allocate space\n"); goto FileCloseError; }
+	if (readBmpPixels(img, startimg, imgSize, imgBuffer)) { printf("Error reading bmp file\n"); goto FileCloseError; }
 
 	// Load imgcheck into Buffer
 	bytesRead = fread(imgHeaderBuffer, 1, 0x20, imgcheck);
-	if (bytesRead == 0) { printf("Error reading from file\n"); free(imgBuffer); return 1; }
+	if (bytesRead == 0) { printf("Error reading from file\n"); free(imgBuffer); goto FileCloseError; }
 
 	if (imgHeaderBuffer[0] != 'B' || imgHeaderBuffer[1] != 'M') {
 		printf("prev is not a bitmap file\n");
 		free(imgBuffer);
-		return 1;
+		goto FileCloseError;
 	}
 	
 	// Define imgcheck Specifications
@@ -98,29 +133,51 @@ int main(void) {
 	// Send imgcheck to be put into a buffer
 	uint8_t *imgcheckBuffer;
 	imgcheckBuffer = malloc(sizeof(uint8_t) * imgcheckSize.x * imgcheckSize.y * 3);
-	if (imgcheckBuffer == NULL) { printf("Could not allocate space\n"); free(imgcheckBuffer); return 1;}
-	if (readBmpPixels(imgcheck, startimgcheck, imgcheckSize, imgcheckBuffer)) { printf("Error reading bmp file\n"); return 1; }
+	if (!imgcheckBuffer) { printf("Could not allocate space\n"); goto FileCloseError; }
+	if (readBmpPixels(imgcheck, startimgcheck, imgcheckSize, imgcheckBuffer)) { printf("Error reading bmp file\n"); goto FileCloseError; }
 
 	if (imgSize.x != imgcheckSize.x || imgSize.y != imgcheckSize.y) {
 		printf("bmp dimensions do not match\n");
-		return 1;
+		goto FileCloseError;
 	}
 
-	uint8_t *difference = malloc((size_t)imgSize.x * imgSize.y);
-	if (difference == NULL) { printf("Could not allocate space\n"); free(difference); return 1; }
+	uint8_t *difference = calloc((size_t)imgSize.x * imgSize.y, 1);
+	if (!difference) { printf("Could not allocate space\n"); goto FileCloseError; }
+	
+	// Compare and write differences
+	double startTime = get_time_ms();
 	checkImages(imgBuffer, imgcheckBuffer, difference, imgSize);
+
 	fprintf(differienceOutput, "P5\n%d %d\n255\n", imgSize.x, imgSize.y);
 	if (fwrite(difference, 1, (size_t)imgSize.x * imgSize.y, differienceOutput) != (size_t)imgSize.x * imgSize.y) {
-		printf("error writing pgm pixels");
-		return 1;
+		printf("error writing ppm pixels");
+		goto FileCloseError;
 	}
+
+	// 
+	// CODE FOR EDGE DETECTION WILL BE HERE IN THE FUTURE
+	//
+
+	// Calculate and print elapsed time 
+	double elapsedTime = get_time_ms() - startTime;
+	printf("Elapsed time: %.2f ms\n", elapsedTime);
 
 	// close the files
 	free(imgBuffer);
 	free(imgcheckBuffer);
 	free(difference);
-    fclose(imgcheck);
+	fclose(imgcheck);
     fclose(img);
 	fclose(differienceOutput);
     return 0;
+
+	// Closing files if there is an error
+	FileCloseError:
+	if (imgcheck) fclose(imgcheck);
+	if (img) fclose(img);
+	if (differienceOutput) fclose(differienceOutput);
+	if (imgBuffer) free(imgBuffer);
+	if (imgcheckBuffer) free(imgcheckBuffer);
+	if (difference) free(difference);
+	return 1;
 }

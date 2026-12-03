@@ -1,0 +1,10 @@
+[submodule "3rdParty/3rdParty/clipper2c"]
+	path = 3rdParty/3rdParty/clipper2c
+	url = https://github.com/geoffder/clipper2c
+[submodule "3rdParty/clipper2c"]
+	path = 3rdParty/clipper2c
+	url = https://github.com/geoffder/clipper2c
+[submodule "3rdParty/fast-edge"]
+	path = 3rdParty/fast-edge
+	url = https://github.com/piaoger/fast-edge
+	branch = master

@@ -3,6 +3,7 @@
 differienceOutput.pgm
 imgcheckOutput.pgm
 imgOutput.pgm
-src/main
-src/Makefile
-src/differenceOutput.ppm
+main
+src/main.o
+differenceOutput.ppm
+diffDetection.exe
