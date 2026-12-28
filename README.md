@@ -14,12 +14,12 @@ The project is mainly written in **C** and uses placeholders, such as **current.
 USAGE: ilabot [EDGE DETECTION (y/N)] [LOOP]
 This example runs the check, performing canny edge detection if specified, [LOOP] number of times. It then exports the results to **differenceOutput.ppm**, **edgeDetectedOuput.ppm**, and **timeOutput.csv**.
 
-[![screenshot of example 1 running](https://github.com/user-attachments/assets/9e01671e-2ab7-4f54-8715-fd4f020dc401)](https://github.com/ThumbsUpper/ILABOT/blob/src/example.c)
+[![screenshot of example 1 running](https://github.com/user-attachments/assets/9e01671e-2ab7-4f54-8715-fd4f020dc401)](https://github.com/ThumbsUpper/ILABOT/tree/main/src/example.c)
 *Example 1 running*
 
 **EXAMPLE 2:**
 USAGE: ilabot
 This example opens a window and displays the output of the algorithm on each frame. It also displays metrics such as the current test number and how long the test took to run. When the window is closed, it exports the most recent results to **differenceOutput.ppm** and **edgeDetectedOutput.ppm**.
 
-[![screenshot of example 2 running]("https://github.com/user-attachments/assets/1cf16a51-2290-48e1-a8f7-1ee20beb63cd")](https://github.com/ThumbsUpper/ILABOT/blob/src/example2.c)
+[![screenshot of example 2 running](https://github.com/user-attachments/assets/1cf16a51-2290-48e1-a8f7-1ee20beb63cd)](https://github.com/ThumbsUpper/ILABOT/tree/main/src/example2.c)
 *Example 2 running*
